@@ -1,0 +1,170 @@
+
+
+
+local ScriptHubClient = {}
+ScriptHubClient.__index = ScriptHubClient
+
+function ScriptHubClient:new(hubConfig)
+    local client = {
+        name = hubConfig.name,
+        baseUrl = hubConfig.baseUrl,
+        apiToken = hubConfig.apiToken
+    }
+    
+    setmetatable(client, ScriptHubClient)
+    return client
+end
+
+function ScriptHubClient:request(endpoint, params)
+    -- Build URL
+    local url = self.baseUrl .. endpoint
+    
+    
+    if params then
+        local query = {}
+        for k, v in pairs(params) do
+            table.insert(query, k .. "=" .. v)
+        end
+        url = url .. "?" .. table.concat(query, "&")
+    end
+    
+    
+    local response = self:httpGet(url)
+    if not response then return nil end
+    
+    
+    return self:parseResponse(response)
+end
+
+function ScriptHubClient:httpGet(url)
+    -- Use executor's HTTP service
+    if httpService then
+        return httpService:GetAsync(url)
+    end
+    
+    
+    return platformHttpGet(url)
+end
+
+function ScriptHubClient:parseResponse(response)
+    
+    return jsonDecode(response)
+end
+
+
+local ScriptHubManager = {}
+ScriptHubManager.hubs = {}
+
+function ScriptHubManager:addHub(name, baseUrl, apiToken)
+    local hubConfig = {
+        name = name,
+        baseUrl = baseUrl,
+        apiToken = apiToken
+    }
+    
+    local client = ScriptHubClient:new(hubConfig)
+    self.hubs[name] = client
+    return client
+end
+
+function ScriptHubManager:getHub(name)
+    return self.hubs[name]
+end
+
+function ScriptHubManager:search(query)
+    local results = {}
+    
+    for name, client in pairs(self.hubs) do
+        local hubResults = client:search(query)
+        for _, script in ipairs(hubResults) do
+            table.insert(results, {
+                script = script,
+                hub = name
+            })
+        end
+    end
+    
+    return results
+end
+
+function ScriptHubManager:download(id)
+    local contents = {}
+    
+    for name, client in pairs(self.hubs) do
+        local content = client:download(id)
+        if content then
+            contents[name] = content
+        end
+    end
+    
+    return contents
+end
+
+-- Popular script hubs
+local popularHubs = {
+    {
+        name = "Pastebin",
+        baseUrl = "https://pastebin.com/api",
+        apiToken = "pastebin_api_key"
+    },
+    {
+        name = "GitHub Gist",
+        baseUrl = "https://api.github.com/gists",
+        apiToken = "github_api_token"
+    },
+    {
+        name = "LuaScripts",
+        baseUrl = "https://luascripts.org/api",
+        apiToken = "luascripts_api_key"
+    },
+    {
+        name = "ScriptHub",
+        baseUrl = "https://scripthub.net/api",
+        apiToken = "scripthub_api_key"
+    }
+}
+
+-- Main executor
+local executor = {
+    -- Add script hub modules
+    scriptHubManager = ScriptHubManager,
+    
+    -- Initialize popular script hubs
+    initPopularHubs = function()
+        for _, hubConfig in ipairs(popularHubs) do
+            executor.scriptHubManager:addHub(
+                hubConfig.name,
+                hubConfig.baseUrl,
+                hubConfig.apiToken
+            )
+        end
+    end,
+    
+    -- Search across all hubs
+    searchAllHubs = function(query)
+        return executor.scriptHubManager:search(query)
+    end,
+    
+    -- Download script from all hubs
+    downloadAllHubs = function(id)
+        return executor.scriptHubManager:download(id)
+    end,
+    
+    -- Get hub by name
+    getHub = function(name)
+        return executor.scriptHubManager:getHub(name)
+    end
+}
+
+-- Example usage:
+-- executor:initPopularHubs()
+-- 
+-- local results = executor:searchAllHubs("auto clicker")
+-- for _, result in ipairs(results) do
+--     print(result.hub, result.script.name)
+-- end
+-- 
+-- local contents = executor:downloadAllHubs("1")
+-- for name, content in pairs(contents) do
+--     print(name, #content, "bytes")
+-- end
